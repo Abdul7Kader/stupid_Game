@@ -4,35 +4,63 @@ import 'package:flame/components.dart';
 import 'package:flame/events.dart';
 import 'package:flame/collisions.dart';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'constants.dart';
 
 class GravitySurfGame extends FlameGame with TapCallbacks, HasCollisionDetection {
+  final SharedPreferences prefs;
+  GravitySurfGame({required this.prefs});
+
   late Player player;
   double gameSpeed = GameConstants.baseSpeed;
   double score = 0;
+  double highScore = 0;
   int milestone = 0;
   Color primaryColor = GameConstants.neonCyan;
   Color secondaryColor = GameConstants.neonMagenta;
 
   final Random _random = Random();
   double _spawnTimer = 0;
+  double _shakeTimer = 0;
 
   @override
   Color backgroundColor() => GameConstants.bgDeep;
 
   @override
   Future<void> onLoad() async {
+    highScore = prefs.getDouble('highscore') ?? 0;
     player = Player();
     add(player);
     add(ScreenHitbox());
   }
 
   @override
+  void render(Canvas canvas) {
+    if (_shakeTimer > 0) {
+      final dx = (_random.nextDouble() - 0.5) * 20;
+      final dy = (_random.nextDouble() - 0.5) * 20;
+      canvas.save();
+      canvas.translate(dx, dy);
+      super.render(canvas);
+      canvas.restore();
+    } else {
+      super.render(canvas);
+    }
+  }
+
+  @override
   void update(double dt) {
     super.update(dt);
+    if (_shakeTimer > 0) {
+      _shakeTimer -= dt;
+    }
     if (player.isDead) return;
 
     score += (gameSpeed / 100) * dt;
+    if (score > highScore) {
+      highScore = score;
+      prefs.setDouble('highscore', highScore);
+    }
     gameSpeed += GameConstants.speedIncrement * dt;
 
     // Milestone Theme Shift
@@ -54,11 +82,17 @@ class GravitySurfGame extends FlameGame with TapCallbacks, HasCollisionDetection
   void _addObstacle() {
     int lane = _random.nextInt(3);
     bool isPipe = _random.nextDouble() > 0.6;
+    bool isCollectible = _random.nextDouble() > 0.8;
+
+    if (isCollectible) {
+      add(Collectible(lane: lane));
+    }
 
     if (isPipe) {
       add(PipeObstacle());
     } else {
-      add(BusObstacle(lane: lane));
+      int obsLane = isCollectible ? (lane + 1) % 3 : lane;
+      add(BusObstacle(lane: obsLane));
     }
   }
 
@@ -79,10 +113,13 @@ class GravitySurfGame extends FlameGame with TapCallbacks, HasCollisionDetection
   }
 
   void gameOver() {
+    if (player.isDead) return;
     player.isDead = true;
-    pauseEngine();
-    // Signal main.dart to show game over overlay
-    (overlays.add('GameOver'));
+    _shakeTimer = 0.5;
+    Future.delayed(const Duration(milliseconds: 500), () {
+      pauseEngine();
+      overlays.add('GameOver');
+    });
   }
 
   void reset() {
@@ -92,6 +129,7 @@ class GravitySurfGame extends FlameGame with TapCallbacks, HasCollisionDetection
     _shiftColors();
     player.reset();
     children.whereType<Obstacle>().forEach((o) => o.removeFromParent());
+    children.whereType<Collectible>().forEach((c) => c.removeFromParent());
     resumeEngine();
     overlays.remove('GameOver');
   }
@@ -172,6 +210,9 @@ class Player extends RectangleComponent with CollisionCallbacks, HasGameRef<Grav
     super.onCollision(intersectionPoints, other);
     if (other is Obstacle) {
       gameRef.gameOver();
+    } else if (other is Collectible) {
+      gameRef.score += 50;
+      other.removeFromParent();
     }
   }
 }
@@ -268,3 +309,36 @@ class PipeObstacle extends Obstacle {
     canvas.drawLine(Offset(0, gapY + gapH), Offset(gameRef.size.x, gapY + gapH), edgePaint);
   }
 }
+
+class Collectible extends CircleComponent with HasGameRef<GravitySurfGame>, CollisionCallbacks {
+  final int lane;
+
+  Collectible({required this.lane}) : super(
+    radius: 15,
+    anchor: Anchor.center,
+  );
+
+  @override
+  Future<void> onLoad() async {
+    paint = Paint()..color = Colors.yellowAccent..maskFilter = const MaskFilter.blur(BlurStyle.outer, 5);
+    double centerX = gameRef.size.x / 2;
+    x = centerX + GameConstants.lanes[lane];
+    y = gameRef.size.y + 100;
+    add(CircleHitbox());
+  }
+
+  @override
+  void update(double dt) {
+    super.update(dt);
+    if (gameRef.player.isDead) return;
+    y -= gameRef.gameSpeed * dt;
+    if (y < -200) removeFromParent();
+  }
+
+  @override
+  void render(Canvas canvas) {
+    super.render(canvas);
+    canvas.drawCircle(Offset(radius, radius), radius, Paint()..color = Colors.white);
+  }
+}
+

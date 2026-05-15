@@ -1,15 +1,19 @@
 import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'game.dart';
 import 'constants.dart';
 
-void main() {
-  runApp(const GravitySurfApp());
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final prefs = await SharedPreferences.getInstance();
+  runApp(GravitySurfApp(prefs: prefs));
 }
 
 class GravitySurfApp extends StatelessWidget {
-  const GravitySurfApp({super.key});
+  final SharedPreferences prefs;
+  const GravitySurfApp({super.key, required this.prefs});
 
   @override
   Widget build(BuildContext context) {
@@ -20,13 +24,14 @@ class GravitySurfApp extends StatelessWidget {
         brightness: Brightness.dark,
         textTheme: GoogleFonts.orbitronTextTheme(ThemeData.dark().textTheme),
       ),
-      home: const GameScreen(),
+      home: GameScreen(prefs: prefs),
     );
   }
 }
 
 class GameScreen extends StatefulWidget {
-  const GameScreen({super.key});
+  final SharedPreferences prefs;
+  const GameScreen({super.key, required this.prefs});
 
   @override
   State<GameScreen> createState() => _GameScreenState();
@@ -38,7 +43,7 @@ class _GameScreenState extends State<GameScreen> {
   @override
   void initState() {
     super.initState();
-    game = GravitySurfGame();
+    game = GravitySurfGame(prefs: widget.prefs);
   }
 
   @override
@@ -134,6 +139,11 @@ class GameOverOverlay extends StatelessWidget {
             Text(
               'FINAL SCORE: ${game.score.toInt()}',
               style: const TextStyle(fontSize: 18),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'HIGHSCORE: ${game.highScore.toInt()}',
+              style: const TextStyle(fontSize: 16, color: Colors.yellowAccent),
             ),
             const SizedBox(height: 30),
             ElevatedButton(
